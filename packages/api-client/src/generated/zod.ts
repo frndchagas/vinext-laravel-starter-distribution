@@ -41,7 +41,7 @@ export const UpdateAdminUserRoleParams = zod.object({
   id: zod.string(),
 });
 
-export const UpdateAdminUserRoleBody = zod.looseObject({}).and(
+export const UpdateAdminUserRoleBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     role: zod.enum(["member", "admin"]),
   }),
@@ -83,7 +83,7 @@ export const VerifyEmailQueryParams = zod.object({
 
 export const VerifyEmailResponse = zod.void();
 
-export const ForgotPasswordBody = zod.looseObject({}).and(
+export const ForgotPasswordBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     email: zod.string(),
   }),
@@ -93,7 +93,7 @@ export const ForgotPasswordResponse = zod.strictObject({
   message: zod.string(),
 });
 
-export const LoginBody = zod.looseObject({}).and(
+export const LoginBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     email: zod.string(),
     password: zod.string(),
@@ -110,7 +110,7 @@ export const LogoutResponse = zod.void();
 /**
  * Register a new user. Controlled by the registration feature flag.
  */
-export const RegisterBody = zod.looseObject({}).and(
+export const RegisterBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     name: zod.string(),
     email: zod.string(),
@@ -121,7 +121,7 @@ export const RegisterBody = zod.looseObject({}).and(
 
 export const RegisterResponse = zod.void();
 
-export const ResetPasswordBody = zod.looseObject({}).and(
+export const ResetPasswordBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     token: zod.string(),
     email: zod.string(),
@@ -134,7 +134,7 @@ export const ResetPasswordResponse = zod.strictObject({
   message: zod.string(),
 });
 
-export const CompleteTwoFactorChallengeBody = zod.looseObject({}).and(
+export const CompleteTwoFactorChallengeBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     code: zod.string().optional(),
     recovery_code: zod.string().optional(),
@@ -146,7 +146,7 @@ export const CompleteTwoFactorChallengeResponse = zod.void();
 /**
  * Permanently delete the authenticated User and resources owned only by that identity.
  */
-export const DeleteCurrentUserBody = zod.looseObject({}).and(
+export const DeleteCurrentUserBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     password: zod.string(),
   }),
@@ -154,7 +154,7 @@ export const DeleteCurrentUserBody = zod.looseObject({}).and(
 
 export const DeleteCurrentUserResponse = zod.void();
 
-export const ConfirmPasswordBody = zod.looseObject({}).and(
+export const ConfirmPasswordBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     password: zod.string(),
   }),
@@ -166,7 +166,7 @@ export const GetPasswordConfirmationStatusResponse = zod.strictObject({
   confirmed: zod.boolean(),
 });
 
-export const ConfirmTwoFactorBody = zod.looseObject({}).and(
+export const ConfirmTwoFactorBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     code: zod.string(),
   }),
@@ -174,7 +174,7 @@ export const ConfirmTwoFactorBody = zod.looseObject({}).and(
 
 export const ConfirmTwoFactorResponse = zod.unknown();
 
-export const UpdatePasswordBody = zod.looseObject({}).and(
+export const UpdatePasswordBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     current_password: zod.string(),
     password: zod.string(),
@@ -184,7 +184,7 @@ export const UpdatePasswordBody = zod.looseObject({}).and(
 
 export const UpdatePasswordResponse = zod.unknown();
 
-export const UpdateProfileBody = zod.looseObject({}).and(
+export const UpdateProfileBody = zod.record(zod.string(), zod.unknown()).and(
   zod.object({
     name: zod.string(),
     email: zod.string(),
@@ -227,106 +227,6 @@ export const GetMeResponse = zod
     permissions: zod.array(zod.string()),
   })
   .describe("The authenticated identity, its roles and permissions.");
-
-/**
- * Create a Task and queue its processing. Requires a verified email and an Idempotency-Key header; repeating the key with the same payload replays the first response, and a different payload returns 409 with code idempotency_key_reused.
- */
-export const CreateTaskHeader = zod.object({
-  "Idempotency-Key": zod.string(),
-});
-
-export const createTaskBodyTwoInputMax = 10000;
-
-export const CreateTaskBody = zod.looseObject({}).and(
-  zod.object({
-    input: zod.string().max(createTaskBodyTwoInputMax),
-  }),
-);
-
-export const CreateTaskResponse = zod
-  .strictObject({
-    id: zod.string().describe("Opaque identifier. Clients must not infer meaning from its value."),
-    input: zod.string(),
-    output: zod.union([
-      zod.strictObject({
-        word_count: zod.int(),
-        reversed: zod.string(),
-      }),
-      zod.null(),
-    ]),
-    state: zod.enum(["queued", "processing", "completed", "failed"]),
-    version: zod.int(),
-    error_code: zod.union([zod.string(), zod.null()]),
-    correlation_id: zod.string(),
-    started_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
-    finished_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
-    created_at: zod.iso.datetime({ offset: true }),
-  })
-  .describe("Reference asynchronous resource. The persisted state is the source of truth.");
-
-/**
- * Cursor-paginated list of the authenticated user's Tasks, newest first.
- */
-export const ListTasksQueryParams = zod.object({
-  cursor: zod.string().optional(),
-  per_page: zod.int().optional(),
-});
-
-export const ListTasksResponse = zod.strictObject({
-  data: zod.array(
-    zod
-      .strictObject({
-        id: zod
-          .string()
-          .describe("Opaque identifier. Clients must not infer meaning from its value."),
-        input: zod.string(),
-        output: zod.union([
-          zod.strictObject({
-            word_count: zod.int(),
-            reversed: zod.string(),
-          }),
-          zod.null(),
-        ]),
-        state: zod.enum(["queued", "processing", "completed", "failed"]),
-        version: zod.int(),
-        error_code: zod.union([zod.string(), zod.null()]),
-        correlation_id: zod.string(),
-        started_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
-        finished_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
-        created_at: zod.iso.datetime({ offset: true }),
-      })
-      .describe("Reference asynchronous resource. The persisted state is the source of truth."),
-  ),
-  meta: zod.strictObject({
-    next_cursor: zod.union([zod.string(), zod.null()]),
-    prev_cursor: zod.union([zod.string(), zod.null()]),
-  }),
-});
-
-export const GetTaskParams = zod.object({
-  id: zod.string(),
-});
-
-export const GetTaskResponse = zod
-  .strictObject({
-    id: zod.string().describe("Opaque identifier. Clients must not infer meaning from its value."),
-    input: zod.string(),
-    output: zod.union([
-      zod.strictObject({
-        word_count: zod.int(),
-        reversed: zod.string(),
-      }),
-      zod.null(),
-    ]),
-    state: zod.enum(["queued", "processing", "completed", "failed"]),
-    version: zod.int(),
-    error_code: zod.union([zod.string(), zod.null()]),
-    correlation_id: zod.string(),
-    started_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
-    finished_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
-    created_at: zod.iso.datetime({ offset: true }),
-  })
-  .describe("Reference asynchronous resource. The persisted state is the source of truth.");
 
 /**
  * Issue the CSRF cookie required before state-changing requests.

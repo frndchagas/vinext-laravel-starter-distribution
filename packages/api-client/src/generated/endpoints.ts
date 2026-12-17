@@ -26,15 +26,11 @@ import type {
   AuthCapabilities,
   ConfirmPasswordRequest,
   ConfirmTwoFactorRequest,
-  CreateTask409,
-  CreateTaskHeaders,
-  CreateTaskRequest,
   DeleteCurrentUser409,
   DeleteCurrentUserRequest,
   ForgotPasswordRequest,
   GetTwoFactorSecretKey200,
   ListAdminUsersParams,
-  ListTasksParams,
   LoginRequest,
   LoginResult,
   Me,
@@ -43,8 +39,6 @@ import type {
   RegisterRequest,
   ResetPasswordRequest,
   StatusMessage,
-  Task,
-  TaskPage,
   TwoFactorChallengeRequest,
   TwoFactorQrCode,
   UpdateAdminUserRole409,
@@ -58,6 +52,41 @@ import type {
 import { apiFetch } from "../http/fetcher";
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<string, string | number | boolean | bigint | readonly string[] | undefined>
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(
+              source,
+            );
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -93,8 +122,7 @@ export type listAdminUsersResponseSuccess = listAdminUsersResponse200 & {
   headers: Headers;
 };
 export type listAdminUsersResponseError = (
-  | listAdminUsersResponse401
-  | listAdminUsersResponse403
+  listAdminUsersResponse401 | listAdminUsersResponse403
 ) & {
   headers: Headers;
 };
@@ -161,6 +189,7 @@ export const getListAdminUsersQueryOptions = <
 export type ListAdminUsersQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminUsers>>>;
 export type ListAdminUsersQueryError = Problem;
 
+/** Search and cursor-page through safe User identity and role metadata. Requires users.view. */
 export function useListAdminUsers<
   TData = Awaited<ReturnType<typeof listAdminUsers>>,
   TError = Problem,
@@ -180,6 +209,7 @@ export function useListAdminUsers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Search and cursor-page through safe User identity and role metadata. Requires users.view. */
 export function useListAdminUsers<
   TData = Awaited<ReturnType<typeof listAdminUsers>>,
   TError = Problem,
@@ -199,6 +229,7 @@ export function useListAdminUsers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Search and cursor-page through safe User identity and role metadata. Requires users.view. */
 export function useListAdminUsers<
   TData = Awaited<ReturnType<typeof listAdminUsers>>,
   TError = Problem,
@@ -210,7 +241,7 @@ export function useListAdminUsers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
+/** Search and cursor-page through safe User identity and role metadata. Requires users.view. */
 export function useListAdminUsers<
   TData = Awaited<ReturnType<typeof listAdminUsers>>,
   TError = Problem,
@@ -275,8 +306,7 @@ export type updateAdminUserRoleResponseError = (
 };
 
 export type updateAdminUserRoleResponse =
-  | updateAdminUserRoleResponseSuccess
-  | updateAdminUserRoleResponseError;
+  updateAdminUserRoleResponseSuccess | updateAdminUserRoleResponseError;
 
 export const getUpdateAdminUserRoleUrl = (id: string) => {
   return `/api/v1/admin/users/${id}/role`;
@@ -290,29 +320,10 @@ export const updateAdminUserRole = async (
   updateAdminUserRoleRequest: UpdateAdminUserRoleRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<updateAdminUserRoleResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<updateAdminUserRoleResponse>(getUpdateAdminUserRoleUrl(id), {
     ...options,
     method: "PATCH",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(updateAdminUserRoleRequest),
   });
 };
@@ -362,6 +373,7 @@ export type UpdateAdminUserRoleMutationBody = UpdateAdminUserRoleRequest;
 export type UpdateAdminUserRoleMutationError = Problem | UpdateAdminUserRole409 | ValidationProblem;
 export type UpdateAdminUserRoleMutationVariables = { id: string; data: UpdateAdminUserRoleRequest };
 
+/** Replace another User's canonical role. Requires users.manage. */
 export const useUpdateAdminUserRole = <
   TError = Problem | UpdateAdminUserRole409 | ValidationProblem,
   TContext = unknown,
@@ -393,7 +405,6 @@ export type getAuthCapabilitiesResponse200 = {
 export type getAuthCapabilitiesResponseSuccess = getAuthCapabilitiesResponse200 & {
   headers: Headers;
 };
-
 export type getAuthCapabilitiesResponse = getAuthCapabilitiesResponseSuccess;
 
 export const getGetAuthCapabilitiesUrl = () => {
@@ -442,6 +453,7 @@ export type GetAuthCapabilitiesQueryResult = NonNullable<
 >;
 export type GetAuthCapabilitiesQueryError = unknown;
 
+/** Public authentication capabilities controlled by Laravel deployment configuration. */
 export function useGetAuthCapabilities<
   TData = Awaited<ReturnType<typeof getAuthCapabilities>>,
   TError = unknown,
@@ -462,6 +474,7 @@ export function useGetAuthCapabilities<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Public authentication capabilities controlled by Laravel deployment configuration. */
 export function useGetAuthCapabilities<
   TData = Awaited<ReturnType<typeof getAuthCapabilities>>,
   TError = unknown,
@@ -482,6 +495,7 @@ export function useGetAuthCapabilities<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Public authentication capabilities controlled by Laravel deployment configuration. */
 export function useGetAuthCapabilities<
   TData = Awaited<ReturnType<typeof getAuthCapabilities>>,
   TError = unknown,
@@ -494,7 +508,7 @@ export function useGetAuthCapabilities<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
+/** Public authentication capabilities controlled by Laravel deployment configuration. */
 export function useGetAuthCapabilities<
   TData = Awaited<ReturnType<typeof getAuthCapabilities>>,
   TError = unknown,
@@ -535,15 +549,13 @@ export type resendEmailVerificationResponseSuccess = resendEmailVerificationResp
   headers: Headers;
 };
 export type resendEmailVerificationResponseError = (
-  | resendEmailVerificationResponse401
-  | resendEmailVerificationResponse429
+  resendEmailVerificationResponse401 | resendEmailVerificationResponse429
 ) & {
   headers: Headers;
 };
 
 export type resendEmailVerificationResponse =
-  | resendEmailVerificationResponseSuccess
-  | resendEmailVerificationResponseError;
+  resendEmailVerificationResponseSuccess | resendEmailVerificationResponseError;
 
 export const getResendEmailVerificationUrl = () => {
   return `/api/v1/auth/email/verification-notification`;
@@ -603,6 +615,7 @@ export type ResendEmailVerificationMutationResult = NonNullable<
 
 export type ResendEmailVerificationMutationError = Problem;
 
+/** Resend the email verification notification to the authenticated user. */
 export const useResendEmailVerification = <TError = Problem, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
@@ -642,11 +655,9 @@ export type verifyEmailResponse429 = {
   data: Problem;
   status: 429;
 };
+
 export type verifyEmailResponseError = (
-  | verifyEmailResponse302
-  | verifyEmailResponse401
-  | verifyEmailResponse403
-  | verifyEmailResponse429
+  verifyEmailResponse302 | verifyEmailResponse401 | verifyEmailResponse403 | verifyEmailResponse429
 ) & {
   headers: Headers;
 };
@@ -720,6 +731,7 @@ export const getVerifyEmailQueryOptions = <
 export type VerifyEmailQueryResult = NonNullable<Awaited<ReturnType<typeof verifyEmail>>>;
 export type VerifyEmailQueryError = void | Problem;
 
+/** Verify the authenticated user's email through a temporary signed link and redirect to the SPA. */
 export function useVerifyEmail<
   TData = Awaited<ReturnType<typeof verifyEmail>>,
   TError = void | Problem,
@@ -741,6 +753,7 @@ export function useVerifyEmail<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Verify the authenticated user's email through a temporary signed link and redirect to the SPA. */
 export function useVerifyEmail<
   TData = Awaited<ReturnType<typeof verifyEmail>>,
   TError = void | Problem,
@@ -762,6 +775,7 @@ export function useVerifyEmail<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Verify the authenticated user's email through a temporary signed link and redirect to the SPA. */
 export function useVerifyEmail<
   TData = Awaited<ReturnType<typeof verifyEmail>>,
   TError = void | Problem,
@@ -775,7 +789,7 @@ export function useVerifyEmail<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
+/** Verify the authenticated user's email through a temporary signed link and redirect to the SPA. */
 export function useVerifyEmail<
   TData = Awaited<ReturnType<typeof verifyEmail>>,
   TError = void | Problem,
@@ -817,8 +831,7 @@ export type forgotPasswordResponseSuccess = forgotPasswordResponse200 & {
   headers: Headers;
 };
 export type forgotPasswordResponseError = (
-  | forgotPasswordResponse422
-  | forgotPasswordResponse429
+  forgotPasswordResponse422 | forgotPasswordResponse429
 ) & {
   headers: Headers;
 };
@@ -833,29 +846,10 @@ export const forgotPassword = async (
   forgotPasswordRequest: ForgotPasswordRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<forgotPasswordResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<forgotPasswordResponse>(getForgotPasswordUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(forgotPasswordRequest),
   });
 };
@@ -955,29 +949,10 @@ export const login = async (
   loginRequest: LoginRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<loginResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<loginResponse>(getLoginUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(loginRequest),
   });
 };
@@ -1132,9 +1107,7 @@ export type registerResponseSuccess = registerResponse201 & {
   headers: Headers;
 };
 export type registerResponseError = (
-  | registerResponse403
-  | registerResponse422
-  | registerResponse429
+  registerResponse403 | registerResponse422 | registerResponse429
 ) & {
   headers: Headers;
 };
@@ -1152,29 +1125,10 @@ export const register = async (
   registerRequest: RegisterRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<registerResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<registerResponse>(getRegisterUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(registerRequest),
   });
 };
@@ -1222,6 +1176,7 @@ export type RegisterMutationBody = RegisterRequest;
 export type RegisterMutationError = Problem | ValidationProblem;
 export type RegisterMutationVariables = { data: RegisterRequest };
 
+/** Register a new user. Controlled by the registration feature flag. */
 export const useRegister = <TError = Problem | ValidationProblem, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
@@ -1269,29 +1224,10 @@ export const resetPassword = async (
   resetPasswordRequest: ResetPasswordRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<resetPasswordResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<resetPasswordResponse>(getResetPasswordUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(resetPasswordRequest),
   });
 };
@@ -1378,15 +1314,13 @@ export type completeTwoFactorChallengeResponseSuccess = completeTwoFactorChallen
   headers: Headers;
 };
 export type completeTwoFactorChallengeResponseError = (
-  | completeTwoFactorChallengeResponse422
-  | completeTwoFactorChallengeResponse429
+  completeTwoFactorChallengeResponse422 | completeTwoFactorChallengeResponse429
 ) & {
   headers: Headers;
 };
 
 export type completeTwoFactorChallengeResponse =
-  | completeTwoFactorChallengeResponseSuccess
-  | completeTwoFactorChallengeResponseError;
+  completeTwoFactorChallengeResponseSuccess | completeTwoFactorChallengeResponseError;
 
 export const getCompleteTwoFactorChallengeUrl = () => {
   return `/api/v1/auth/two-factor-challenge`;
@@ -1396,29 +1330,10 @@ export const completeTwoFactorChallenge = async (
   twoFactorChallengeRequest: TwoFactorChallengeRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<completeTwoFactorChallengeResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<completeTwoFactorChallengeResponse>(getCompleteTwoFactorChallengeUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(twoFactorChallengeRequest),
   });
 };
@@ -1516,16 +1431,13 @@ export type deleteCurrentUserResponseSuccess = deleteCurrentUserResponse204 & {
   headers: Headers;
 };
 export type deleteCurrentUserResponseError = (
-  | deleteCurrentUserResponse401
-  | deleteCurrentUserResponse409
-  | deleteCurrentUserResponse422
+  deleteCurrentUserResponse401 | deleteCurrentUserResponse409 | deleteCurrentUserResponse422
 ) & {
   headers: Headers;
 };
 
 export type deleteCurrentUserResponse =
-  | deleteCurrentUserResponseSuccess
-  | deleteCurrentUserResponseError;
+  deleteCurrentUserResponseSuccess | deleteCurrentUserResponseError;
 
 export const getDeleteCurrentUserUrl = () => {
   return `/api/v1/auth/user`;
@@ -1538,29 +1450,10 @@ export const deleteCurrentUser = async (
   deleteCurrentUserRequest: DeleteCurrentUserRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<deleteCurrentUserResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<deleteCurrentUserResponse>(getDeleteCurrentUserUrl(), {
     ...options,
     method: "DELETE",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(deleteCurrentUserRequest),
   });
 };
@@ -1610,6 +1503,7 @@ export type DeleteCurrentUserMutationBody = DeleteCurrentUserRequest;
 export type DeleteCurrentUserMutationError = Problem | DeleteCurrentUser409 | ValidationProblem;
 export type DeleteCurrentUserMutationVariables = { data: DeleteCurrentUserRequest };
 
+/** Permanently delete the authenticated User and resources owned only by that identity. */
 export const useDeleteCurrentUser = <
   TError = Problem | DeleteCurrentUser409 | ValidationProblem,
   TContext = unknown,
@@ -1652,8 +1546,7 @@ export type confirmPasswordResponseSuccess = confirmPasswordResponse201 & {
   headers: Headers;
 };
 export type confirmPasswordResponseError = (
-  | confirmPasswordResponse401
-  | confirmPasswordResponse422
+  confirmPasswordResponse401 | confirmPasswordResponse422
 ) & {
   headers: Headers;
 };
@@ -1668,29 +1561,10 @@ export const confirmPassword = async (
   confirmPasswordRequest: ConfirmPasswordRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<confirmPasswordResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<confirmPasswordResponse>(getConfirmPasswordUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(confirmPasswordRequest),
   });
 };
@@ -1780,8 +1654,7 @@ export type getPasswordConfirmationStatusResponseError =
   };
 
 export type getPasswordConfirmationStatusResponse =
-  | getPasswordConfirmationStatusResponseSuccess
-  | getPasswordConfirmationStatusResponseError;
+  getPasswordConfirmationStatusResponseSuccess | getPasswordConfirmationStatusResponseError;
 
 export const getGetPasswordConfirmationStatusUrl = () => {
   return `/api/v1/auth/user/confirmed-password-status`;
@@ -1881,7 +1754,6 @@ export function useGetPasswordConfirmationStatus<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
 export function useGetPasswordConfirmationStatus<
   TData = Awaited<ReturnType<typeof getPasswordConfirmationStatus>>,
   TError = Problem,
@@ -1927,16 +1799,13 @@ export type confirmTwoFactorResponseSuccess = confirmTwoFactorResponse200 & {
   headers: Headers;
 };
 export type confirmTwoFactorResponseError = (
-  | confirmTwoFactorResponse401
-  | confirmTwoFactorResponse422
-  | confirmTwoFactorResponse423
+  confirmTwoFactorResponse401 | confirmTwoFactorResponse422 | confirmTwoFactorResponse423
 ) & {
   headers: Headers;
 };
 
 export type confirmTwoFactorResponse =
-  | confirmTwoFactorResponseSuccess
-  | confirmTwoFactorResponseError;
+  confirmTwoFactorResponseSuccess | confirmTwoFactorResponseError;
 
 export const getConfirmTwoFactorUrl = () => {
   return `/api/v1/auth/user/confirmed-two-factor-authentication`;
@@ -1946,29 +1815,10 @@ export const confirmTwoFactor = async (
   confirmTwoFactorRequest: ConfirmTwoFactorRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<confirmTwoFactorResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<confirmTwoFactorResponse>(getConfirmTwoFactorUrl(), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(confirmTwoFactorRequest),
   });
 };
@@ -2060,8 +1910,7 @@ export type updatePasswordResponseSuccess = updatePasswordResponse200 & {
   headers: Headers;
 };
 export type updatePasswordResponseError = (
-  | updatePasswordResponse401
-  | updatePasswordResponse422
+  updatePasswordResponse401 | updatePasswordResponse422
 ) & {
   headers: Headers;
 };
@@ -2076,29 +1925,10 @@ export const updatePassword = async (
   updatePasswordRequest: UpdatePasswordRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<updatePasswordResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<updatePasswordResponse>(getUpdatePasswordUrl(), {
     ...options,
     method: "PUT",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(updatePasswordRequest),
   });
 };
@@ -2198,29 +2028,10 @@ export const updateProfile = async (
   updateProfileRequest: UpdateProfileRequest,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<updateProfileResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiFetch<updateProfileResponse>(getUpdateProfileUrl(), {
     ...options,
     method: "PUT",
-    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(updateProfileRequest),
   });
 };
@@ -2307,8 +2118,7 @@ export type enableTwoFactorResponseSuccess = enableTwoFactorResponse200 & {
   headers: Headers;
 };
 export type enableTwoFactorResponseError = (
-  | enableTwoFactorResponse401
-  | enableTwoFactorResponse423
+  enableTwoFactorResponse401 | enableTwoFactorResponse423
 ) & {
   headers: Headers;
 };
@@ -2396,15 +2206,13 @@ export type disableTwoFactorResponseSuccess = disableTwoFactorResponse200 & {
   headers: Headers;
 };
 export type disableTwoFactorResponseError = (
-  | disableTwoFactorResponse401
-  | disableTwoFactorResponse423
+  disableTwoFactorResponse401 | disableTwoFactorResponse423
 ) & {
   headers: Headers;
 };
 
 export type disableTwoFactorResponse =
-  | disableTwoFactorResponseSuccess
-  | disableTwoFactorResponseError;
+  disableTwoFactorResponseSuccess | disableTwoFactorResponseError;
 
 export const getDisableTwoFactorUrl = () => {
   return `/api/v1/auth/user/two-factor-authentication`;
@@ -2487,15 +2295,13 @@ export type getTwoFactorQrCodeResponseSuccess = getTwoFactorQrCodeResponse200 & 
   headers: Headers;
 };
 export type getTwoFactorQrCodeResponseError = (
-  | getTwoFactorQrCodeResponse401
-  | getTwoFactorQrCodeResponse423
+  getTwoFactorQrCodeResponse401 | getTwoFactorQrCodeResponse423
 ) & {
   headers: Headers;
 };
 
 export type getTwoFactorQrCodeResponse =
-  | getTwoFactorQrCodeResponseSuccess
-  | getTwoFactorQrCodeResponseError;
+  getTwoFactorQrCodeResponseSuccess | getTwoFactorQrCodeResponseError;
 
 export const getGetTwoFactorQrCodeUrl = () => {
   return `/api/v1/auth/user/two-factor-qr-code`;
@@ -2588,7 +2394,6 @@ export function useGetTwoFactorQrCode<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
 export function useGetTwoFactorQrCode<
   TData = Awaited<ReturnType<typeof getTwoFactorQrCode>>,
   TError = Problem | StatusMessage,
@@ -2627,15 +2432,13 @@ export type getRecoveryCodesResponseSuccess = getRecoveryCodesResponse200 & {
   headers: Headers;
 };
 export type getRecoveryCodesResponseError = (
-  | getRecoveryCodesResponse401
-  | getRecoveryCodesResponse423
+  getRecoveryCodesResponse401 | getRecoveryCodesResponse423
 ) & {
   headers: Headers;
 };
 
 export type getRecoveryCodesResponse =
-  | getRecoveryCodesResponseSuccess
-  | getRecoveryCodesResponseError;
+  getRecoveryCodesResponseSuccess | getRecoveryCodesResponseError;
 
 export const getGetRecoveryCodesUrl = () => {
   return `/api/v1/auth/user/two-factor-recovery-codes`;
@@ -2724,7 +2527,6 @@ export function useGetRecoveryCodes<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
 export function useGetRecoveryCodes<
   TData = Awaited<ReturnType<typeof getRecoveryCodes>>,
   TError = Problem | StatusMessage,
@@ -2763,15 +2565,13 @@ export type regenerateRecoveryCodesResponseSuccess = regenerateRecoveryCodesResp
   headers: Headers;
 };
 export type regenerateRecoveryCodesResponseError = (
-  | regenerateRecoveryCodesResponse401
-  | regenerateRecoveryCodesResponse423
+  regenerateRecoveryCodesResponse401 | regenerateRecoveryCodesResponse423
 ) & {
   headers: Headers;
 };
 
 export type regenerateRecoveryCodesResponse =
-  | regenerateRecoveryCodesResponseSuccess
-  | regenerateRecoveryCodesResponseError;
+  regenerateRecoveryCodesResponseSuccess | regenerateRecoveryCodesResponseError;
 
 export const getRegenerateRecoveryCodesUrl = () => {
   return `/api/v1/auth/user/two-factor-recovery-codes`;
@@ -2880,8 +2680,7 @@ export type getTwoFactorSecretKeyResponseError = (
 };
 
 export type getTwoFactorSecretKeyResponse =
-  | getTwoFactorSecretKeyResponseSuccess
-  | getTwoFactorSecretKeyResponseError;
+  getTwoFactorSecretKeyResponseSuccess | getTwoFactorSecretKeyResponseError;
 
 export const getGetTwoFactorSecretKeyUrl = () => {
   return `/api/v1/auth/user/two-factor-secret-key`;
@@ -2980,7 +2779,6 @@ export function useGetTwoFactorSecretKey<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
 export function useGetTwoFactorSecretKey<
   TData = Awaited<ReturnType<typeof getTwoFactorSecretKey>>,
   TError = Problem | StatusMessage,
@@ -3063,6 +2861,7 @@ export const getGetMeQueryOptions = <
 export type GetMeQueryResult = NonNullable<Awaited<ReturnType<typeof getMe>>>;
 export type GetMeQueryError = Problem;
 
+/** Current authenticated identity with roles, permissions and verification state. */
 export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Problem>(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>> &
@@ -3078,6 +2877,7 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Pro
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Current authenticated identity with roles, permissions and verification state. */
 export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Problem>(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>> &
@@ -3093,6 +2893,7 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Pro
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Current authenticated identity with roles, permissions and verification state. */
 export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Problem>(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>;
@@ -3100,7 +2901,7 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Pro
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
+/** Current authenticated identity with roles, permissions and verification state. */
 export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Problem>(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>;
@@ -3117,429 +2918,6 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Pro
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export type createTaskResponse202 = {
-  data: Task;
-  status: 202;
-};
-
-export type createTaskResponse401 = {
-  data: Problem;
-  status: 401;
-};
-
-export type createTaskResponse403 = {
-  data: Problem;
-  status: 403;
-};
-
-export type createTaskResponse409 = {
-  data: CreateTask409;
-  status: 409;
-};
-
-export type createTaskResponse422 = {
-  data: ValidationProblem;
-  status: 422;
-};
-
-export type createTaskResponseSuccess = createTaskResponse202 & {
-  headers: Headers;
-};
-export type createTaskResponseError = (
-  | createTaskResponse401
-  | createTaskResponse403
-  | createTaskResponse409
-  | createTaskResponse422
-) & {
-  headers: Headers;
-};
-
-export type createTaskResponse = createTaskResponseSuccess | createTaskResponseError;
-
-export const getCreateTaskUrl = () => {
-  return `/api/v1/tasks`;
-};
-
-/**
- * Create a Task and queue its processing. Requires a verified email and an Idempotency-Key header; repeating the key with the same payload replays the first response, and a different payload returns 409 with code idempotency_key_reused.
- */
-export const createTask = async (
-  createTaskRequest: CreateTaskRequest,
-  headers: CreateTaskHeaders,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<createTaskResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<createTaskResponse>(getCreateTaskUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
-    body: JSON.stringify(createTaskRequest),
-  });
-};
-
-export const getCreateTaskMutationKey = () => ["createTask"] as const;
-
-export const getCreateTaskMutationOptions = <
-  TError = Problem | CreateTask409 | ValidationProblem,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof createTask>>,
-    TError,
-    CreateTaskMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof createTask>>,
-  TError,
-  CreateTaskMutationVariables,
-  TContext
-> => {
-  const mutationKey = getCreateTaskMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof createTask>>,
-    CreateTaskMutationVariables
-  > = (props) => {
-    const { data, headers } = props ?? {};
-
-    return createTask(data, headers, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type CreateTaskMutationResult = NonNullable<Awaited<ReturnType<typeof createTask>>>;
-export type CreateTaskMutationBody = CreateTaskRequest;
-export type CreateTaskMutationError = Problem | CreateTask409 | ValidationProblem;
-export type CreateTaskMutationVariables = { data: CreateTaskRequest; headers: CreateTaskHeaders };
-
-export const useCreateTask = <
-  TError = Problem | CreateTask409 | ValidationProblem,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof createTask>>,
-      TError,
-      CreateTaskMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof createTask>>,
-  TError,
-  CreateTaskMutationVariables,
-  TContext
-> => {
-  return useMutation(getCreateTaskMutationOptions(options), queryClient);
-};
-
-export type listTasksResponse200 = {
-  data: TaskPage;
-  status: 200;
-};
-
-export type listTasksResponse401 = {
-  data: Problem;
-  status: 401;
-};
-
-export type listTasksResponse403 = {
-  data: Problem;
-  status: 403;
-};
-
-export type listTasksResponseSuccess = listTasksResponse200 & {
-  headers: Headers;
-};
-export type listTasksResponseError = (listTasksResponse401 | listTasksResponse403) & {
-  headers: Headers;
-};
-
-export type listTasksResponse = listTasksResponseSuccess | listTasksResponseError;
-
-export const getListTasksUrl = (params?: ListTasksParams) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value));
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/v1/tasks?${stringifiedParams}` : `/api/v1/tasks`;
-};
-
-/**
- * Cursor-paginated list of the authenticated user's Tasks, newest first.
- */
-export const listTasks = async (
-  params?: ListTasksParams,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<listTasksResponse> => {
-  return apiFetch<listTasksResponse>(getListTasksUrl(params), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getListTasksQueryKey = (params?: ListTasksParams) => {
-  return [`/api/v1/tasks`, ...(params ? [params] : [])] as const;
-};
-
-export const getListTasksQueryOptions = <
-  TData = Awaited<ReturnType<typeof listTasks>>,
-  TError = Problem,
->(
-  params?: ListTasksParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTasks>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getListTasksQueryKey(params);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listTasks>>> = ({ signal }) =>
-    listTasks(params, { signal, ...requestOptions });
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof listTasks>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-};
-
-export type ListTasksQueryResult = NonNullable<Awaited<ReturnType<typeof listTasks>>>;
-export type ListTasksQueryError = Problem;
-
-export function useListTasks<TData = Awaited<ReturnType<typeof listTasks>>, TError = Problem>(
-  params: undefined | ListTasksParams,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTasks>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listTasks>>,
-          TError,
-          Awaited<ReturnType<typeof listTasks>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useListTasks<TData = Awaited<ReturnType<typeof listTasks>>, TError = Problem>(
-  params?: ListTasksParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTasks>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listTasks>>,
-          TError,
-          Awaited<ReturnType<typeof listTasks>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useListTasks<TData = Awaited<ReturnType<typeof listTasks>>, TError = Problem>(
-  params?: ListTasksParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTasks>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-export function useListTasks<TData = Awaited<ReturnType<typeof listTasks>>, TError = Problem>(
-  params?: ListTasksParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTasks>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getListTasksQueryOptions(params, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export type getTaskResponse200 = {
-  data: Task;
-  status: 200;
-};
-
-export type getTaskResponse401 = {
-  data: Problem;
-  status: 401;
-};
-
-export type getTaskResponse403 = {
-  data: Problem;
-  status: 403;
-};
-
-export type getTaskResponse404 = {
-  data: Problem;
-  status: 404;
-};
-
-export type getTaskResponseSuccess = getTaskResponse200 & {
-  headers: Headers;
-};
-export type getTaskResponseError = (
-  | getTaskResponse401
-  | getTaskResponse403
-  | getTaskResponse404
-) & {
-  headers: Headers;
-};
-
-export type getTaskResponse = getTaskResponseSuccess | getTaskResponseError;
-
-export const getGetTaskUrl = (id: string) => {
-  return `/api/v1/tasks/${id}`;
-};
-
-export const getTask = async (
-  id: string,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<getTaskResponse> => {
-  return apiFetch<getTaskResponse>(getGetTaskUrl(id), {
-    ...options,
-    method: "GET",
-  });
-};
-
-export const getGetTaskQueryKey = (id: string) => {
-  return [`/api/v1/tasks/${id}`] as const;
-};
-
-export const getGetTaskQueryOptions = <
-  TData = Awaited<ReturnType<typeof getTask>>,
-  TError = Problem,
->(
-  id: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getGetTaskQueryKey(id);
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getTask>>> = ({ signal }) =>
-    getTask(id, { signal, ...requestOptions });
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: id !== null && id !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type GetTaskQueryResult = NonNullable<Awaited<ReturnType<typeof getTask>>>;
-export type GetTaskQueryError = Problem;
-
-export function useGetTask<TData = Awaited<ReturnType<typeof getTask>>, TError = Problem>(
-  id: string,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getTask>>,
-          TError,
-          Awaited<ReturnType<typeof getTask>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useGetTask<TData = Awaited<ReturnType<typeof getTask>>, TError = Problem>(
-  id: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getTask>>,
-          TError,
-          Awaited<ReturnType<typeof getTask>>
-        >,
-        "initialData"
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-export function useGetTask<TData = Awaited<ReturnType<typeof getTask>>, TError = Problem>(
-  id: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-export function useGetTask<TData = Awaited<ReturnType<typeof getTask>>, TError = Problem>(
-  id: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getTask>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getGetTaskQueryOptions(id, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
 export type getCsrfCookieResponse204 = {
   data: void;
   status: 204;
@@ -3548,7 +2926,6 @@ export type getCsrfCookieResponse204 = {
 export type getCsrfCookieResponseSuccess = getCsrfCookieResponse204 & {
   headers: Headers;
 };
-
 export type getCsrfCookieResponse = getCsrfCookieResponseSuccess;
 
 export const getGetCsrfCookieUrl = () => {
@@ -3595,6 +2972,7 @@ export const getGetCsrfCookieQueryOptions = <
 export type GetCsrfCookieQueryResult = NonNullable<Awaited<ReturnType<typeof getCsrfCookie>>>;
 export type GetCsrfCookieQueryError = unknown;
 
+/** Issue the CSRF cookie required before state-changing requests. */
 export function useGetCsrfCookie<
   TData = Awaited<ReturnType<typeof getCsrfCookie>>,
   TError = unknown,
@@ -3613,6 +2991,7 @@ export function useGetCsrfCookie<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Issue the CSRF cookie required before state-changing requests. */
 export function useGetCsrfCookie<
   TData = Awaited<ReturnType<typeof getCsrfCookie>>,
   TError = unknown,
@@ -3631,6 +3010,7 @@ export function useGetCsrfCookie<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** Issue the CSRF cookie required before state-changing requests. */
 export function useGetCsrfCookie<
   TData = Awaited<ReturnType<typeof getCsrfCookie>>,
   TError = unknown,
@@ -3641,7 +3021,7 @@ export function useGetCsrfCookie<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
+/** Issue the CSRF cookie required before state-changing requests. */
 export function useGetCsrfCookie<
   TData = Awaited<ReturnType<typeof getCsrfCookie>>,
   TError = unknown,

@@ -15,30 +15,36 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.4
 
-      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: "8.3"
           extensions: pdo_sqlite, pcntl
           coverage: none
           tools: composer:2.10.3
 
+      - name: Locate the Composer cache
+        id: composer-cache
+        run: printf 'dir=%s\n' "$(composer config --global cache-files-dir)" >> "$GITHUB_OUTPUT"
+
       - name: Cache Composer packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.composer/cache
+          path: ${{ steps.composer-cache.outputs.dir }}
           key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
 
       - run: bun ci
       - run: composer install --no-interaction --prefer-dist
 
-      - name: Lint workflow
+      - name: Lint workflows
         run: >-
           docker run --rm
           --volume "$PWD:/repo"
@@ -46,6 +52,7 @@ jobs:
           rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
           -color
           .github/workflows/ci.yml
+          .github/workflows/dependency-audit.yml
 
       - name: Lint shell scripts
         run: shellcheck --severity=warning scripts/*.sh
@@ -54,5 +61,6 @@ jobs:
         run: cp .env.example .env && php artisan app:ensure-key
 
       - run: bun run contracts:check
-      - run: bun run audit
+      # Dependency advisories are tracked in dependency-audit.yml so upstream
+      # advisories become an issue instead of blocking unrelated pull requests.
       - run: bun run check

@@ -1,4 +1,4 @@
-FROM golang:1.26.9-alpine3.24 AS build
+FROM golang:1.26.12-alpine3.24 AS build
 
 WORKDIR /src
 
@@ -14,10 +14,13 @@ RUN CGO_ENABLED=0 go build \
     -o /usr/bin/caddy \
     .
 
-FROM alpine:3.24.1
+FROM alpine:3.25.0
 
 COPY infra/docker/proxy/Caddyfile /etc/caddy/Caddyfile
 
+# The production smoke build passes a new value on every run, so this upgrade
+# never comes from the build cache. Builds without it behave as before.
+ARG APK_UPGRADE_CACHE_BUST
 RUN apk upgrade --no-cache \
     && apk add --no-cache ca-certificates \
     && addgroup --system --gid 1000 caddy \

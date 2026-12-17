@@ -1,11 +1,10 @@
-FROM node:24.21.0-alpine3.24 AS build
+FROM node:24.24.0-alpine3.24 AS build
 
-COPY --from=oven/bun:1.4.2-alpine /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.4.4-alpine /usr/local/bin/bun /usr/local/bin/bun
 
 WORKDIR /app
 
 COPY package.json bun.lock ./
-COPY patches ./patches
 COPY apps/web/package.json ./apps/web/package.json
 COPY contracts/http/package.json ./contracts/http/package.json
 COPY contracts/realtime/package.json ./contracts/realtime/package.json
@@ -20,8 +19,11 @@ ENV NEXT_PUBLIC_REVERB_APP_KEY=$NEXT_PUBLIC_REVERB_APP_KEY
 
 RUN bun run --filter web build
 
-FROM node:24.21.0-alpine3.24 AS runtime
+FROM node:24.24.0-alpine3.24 AS runtime
 
+# The production smoke build passes a new value on every run, so this upgrade
+# never comes from the build cache. Builds without it behave as before.
+ARG APK_UPGRADE_CACHE_BUST
 RUN apk upgrade --no-cache \
     && rm -r \
         /usr/local/lib/node_modules/corepack \

@@ -14,7 +14,7 @@ class GrantAdmin extends Command
 
     public function handle(): int
     {
-        $email = (string) $this->argument('email');
+        $email = $this->argument('email');
 
         $user = User::query()->where('email', $email)->first();
 
