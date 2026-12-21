@@ -58,7 +58,7 @@
     }
   },
   "devDependencies": {
-    "lefthook": "2.3.2",
-    "@laravel/multiplex": "0.4.3"
+    "lefthook": "2.3.3",
+    "@laravel/multiplex": "0.4.5"
   }
 }
